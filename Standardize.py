@@ -1,18 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Standardize medical specialties to NUCC taxonomy.
-
-Usage:
-  python standardize.py --nucc nucc_taxonomy_master.csv --input input_specialties.csv --out output.csv
-
-The script:
-  • Automatically loads unsup_config.json (or tunes parameters if missing)
-  • Uses fuzzy + embedding similarity
-  • Automatically loads synonyms.csv if present (for abbreviations)
-  • Outputs: raw_specialties, nucc_codes, confidence, explain
-"""
-
 import argparse, os, json, re, numpy as np, pandas as pd
 from collections import defaultdict
 from rapidfuzz import fuzz, process
@@ -24,7 +9,7 @@ try:
 except Exception:
     _EMB_OK = False
 
-# ---------------- Text utils ----------------
+#  Text utils 
 NOISE = re.compile(r"\b(dept(?:artment)?|division|clinic|hospital|centre|center|unit|section|institute|opd|ward|service|outpatient|deptt)\b", re.I)
 SEP   = re.compile(r"[\/,\|;&]|(?:\band\b)", re.I)
 
@@ -41,7 +26,7 @@ def softmax(x, T=1.0):
     e = np.exp(z)
     return e / e.sum()
 
-# ---------------- Alias index ----------------
+# Alias index 
 class AliasIndex:
     def __init__(self, nucc, model_name=None):
         cols = {c.lower(): c for c in nucc.columns}
@@ -90,7 +75,7 @@ class AliasIndex:
         scores = combo[o]
         return aliases, scores
 
-# ---------------- Quick unsupervised tuning ----------------
+#  Quick unsupervised tuning 
 def quick_tune(raws, idx, sample_n=1000, K=8, alpha=0.5, beta=0.8, T=1.0):
     """
     Robust unsupervised thresholds from percentiles.
@@ -136,7 +121,7 @@ def quick_tune(raws, idx, sample_n=1000, K=8, alpha=0.5, beta=0.8, T=1.0):
     print(f"[tune] p1@10%={cfg['tau_junk']}, margin@70%={cfg['tau_high']}, mid={cfg['tau_mid']}")
     return cfg
 
-# ---------------- Explanation ----------------
+# Explanation 
 def explain_reason(raw, parts, p1, level, syn_hit):
     if syn_hit: return "abbr-expanded"
     if len(parts)>1: return "multi-split"
@@ -145,7 +130,7 @@ def explain_reason(raw, parts, p1, level, syn_hit):
     if p1 > 0.8: return "strong-match"
     return "fuzzy-match"
 
-# ---------------- Mapping ----------------
+# Mapping 
 def map_row(raw, idx, cfg, synonyms):
     a,b,T,K = cfg["alpha"], cfg["beta"], cfg["temperature"], cfg["topk"]
     tj,th,tm = cfg["tau_junk"], cfg["tau_high"], cfg["tau_mid"]
@@ -153,7 +138,6 @@ def map_row(raw, idx, cfg, synonyms):
     s = normalize(raw)
     parts = [p.strip() for p in SEP.split(s) if p.strip()] or [s]
 
-    # synonym expansion (if available)
     syn_hit = False
     if synonyms:
         for k,v in synonyms.items():
@@ -181,7 +165,6 @@ def map_row(raw, idx, cfg, synonyms):
     explain = explain_reason(raw, parts, p1, level, syn_hit)
     return [raw, ",".join(sorted(codes)), round(p1,3), explain]
 
-# ---------------- Main ----------------
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--nucc", required=True)
@@ -193,8 +176,7 @@ def main():
     inp  = pd.read_csv(args.input)
     raws = inp[inp.columns[0]].astype(str).tolist()
 
-    # Load synonyms.csv automatically if present
-    # ---------------- Load synonyms.csv automatically ----------------
+    # Load synonyms.csv automatically
     synonyms = {}
     if os.path.exists("synonyms.csv"):
         syn_df = pd.read_csv("synonyms.csv")
@@ -221,11 +203,6 @@ def main():
     else:
         print("⚠️  No synonyms.csv found — skipping abbreviation expansion")
 
-    # Load or tune configuration
-    # if os.path.exists("unsup_config.json"):
-    #     with open("unsup_config.json") as f: cfg = json.load(f)
-    #     print("Loaded unsup_config.json")
-    # else:
     idx_tmp = AliasIndex(nucc, "sentence-transformers/all-MiniLM-L6-v2")
     cfg = quick_tune(raws, idx_tmp)
 
